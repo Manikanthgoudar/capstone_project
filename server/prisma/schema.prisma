@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  passwordHash     String
+  name             String
+  role             String     @default("user")
+  timezone         String    @default("UTC")
+  pushSubscriptionJson String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sentMessages        Message[]         @relation("sender")
+  receivedMessages    MessageRecipient[]
+  contexts           DeviceContext[]
+  policies            DeliveryPolicy[]
+  thresholdConfigs   ThresholdConfig[]
+  retentionSetting    DataRetentionSetting?
+  pushSubscriptions   PushSubscription[]
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  keysJson  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model DeviceContext {
+  id             String   @id @default(cuid())
+  userId         String
+  timestamp      DateTime @default(now())
+  connectionType String?
+  effectiveType  String?
+  downlink       Float?
+  rtt            Int?
+  saveData       Boolean?
+  batteryLevel   Float?
+  batteryCharging Boolean?
+  latitude       Float?
+  longitude      Float?
+  speed          Float?
+  accuracy       Float?
+  pageVisibility String?
+  deviceType     String?
+  isOnline       Boolean
+  localHour      Int
+  timezone       String
+
+  networkState  String
+  batteryState  String
+  activityState String
+  timeWindow    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, timestamp])
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  senderId    String
+  subject     String
+  body        String
+  mediaUrl    String?
+  priority    String   @default("NORMAL") // URGENT | NORMAL | LOW
+  createdAt   DateTime @default(now())
+  scheduledAt DateTime?
+
+  sender    User               @relation("sender", fields: [senderId], references: [id])
+  recipients MessageRecipient[]
+
+  @@index([createdAt])
+  @@index([senderId])
+}
+
+model MessageRecipient {
+  id             String    @id @default(cuid())
+  messageId      String
+  recipientId    String
+  status         String    @default("QUEUED") // QUEUED|DEFERRED|SENT|DELIVERED|READ|FAILED
+  channel        String?
+  format         String?
+  decisionReason String
+  retryCount     Int       @default(0)
+  lastError      String?
+  queuedAt       DateTime  @default(now())
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  failedAt       DateTime?
+
+  message   Message            @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  recipient User               @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  attempts DeliveryAttempt[]
+
+  @@index([status])
+  @@index([recipientId])
+  @@index([messageId])
+  @@index([queuedAt])
+}
+
+model DeliveryAttempt {
+  id                String   @id @default(cuid())
+  messageRecipientId String
+  attemptNumber     Int
+  channel           String
+  outcome           String   // SUCCESS | FAILURE
+  errorMessage      String?
+  attemptedAt       DateTime @default(now())
+  durationMs        Int      @default(0)
+
+  messageRecipient MessageRecipient @relation(fields: [messageRecipientId], references: [id], onDelete: Cascade)
+
+  @@index([messageRecipientId])
+}
+
+model DeliveryPolicy {
+  id          String   @id @default(cuid())
+  ownerId     String
+  name        String
+  description String?
+  conditionJson String
+  actionJson    String
+  sortOrder     Int      @default(0)
+  enabled       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, sortOrder])
+}
+
+model ThresholdConfig {
+  id     String  @id @default(cuid())
+  userId String
+  key    String
+  value  String
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+}
+
+model DataRetentionSetting {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  retentionDays Int      @default(365)
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
