@@ -52,6 +52,7 @@ export function trackingRoutes(prisma: PrismaClient): Router {
           message: {
             select: {
               id: true, subject: true, priority: true, createdAt: true,
+              requireAcknowledgement: true, requiredAcknowledgement: true, ackDeadlineMinutes: true,
               sender: { select: { id: true, name: true } },
             },
           },
@@ -121,11 +122,13 @@ export function trackingRoutes(prisma: PrismaClient): Router {
         message: {
           select: {
             id: true, subject: true, body: true, priority: true, mediaUrl: true, createdAt: true,
+            requireAcknowledgement: true, requiredAcknowledgement: true, ackDeadlineMinutes: true,
             sender: { select: { id: true, name: true } },
           },
         },
         recipient: { select: { id: true, name: true, email: true } },
         attempts: { orderBy: { attemptNumber: 'asc' } },
+        acknowledgements: { orderBy: { respondedAt: 'asc' } },
       },
     });
 

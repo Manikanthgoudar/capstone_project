@@ -25,6 +25,8 @@ model User {
   thresholdConfigs   ThresholdConfig[]
   retentionSetting    DataRetentionSetting?
   pushSubscriptions   PushSubscription[]
+  contextSourceConfigs ContextSourceConfig[]
+  trustValidations    ContextTrustValidation[]
 }
 
 model PushSubscription {
@@ -77,6 +79,11 @@ model Message {
   createdAt   DateTime @default(now())
   scheduledAt DateTime?
 
+  // CAMD Message Assurance
+  requireAcknowledgement Boolean @default(false)
+  requiredAcknowledgement String? // RECEIVED | UNDERSTOOD | WILL_DO | NEED_CLARIFICATION
+  ackDeadlineMinutes     Int?     // configurable acknowledgement deadline
+
   sender    User               @relation("sender", fields: [senderId], references: [id])
   recipients MessageRecipient[]
 
@@ -104,10 +111,80 @@ model MessageRecipient {
   recipient User               @relation(fields: [recipientId], references: [id], onDelete: Cascade)
   attempts DeliveryAttempt[]
 
+  // CAMD Message Assurance
+  ackStatus         String?    // AWAITING | ACKNOWLEDGED | ACTION_ACCEPTED | CLARIFICATION_REQUESTED
+  acknowledgedAt    DateTime?
+  ackReminderSentAt DateTime?
+  acknowledgements  MessageAcknowledgement[]
+  assuranceEvents   AssuranceEvent[]
+
   @@index([status])
   @@index([recipientId])
   @@index([messageId])
   @@index([queuedAt])
+  @@index([ackStatus])
+}
+
+// Explicit recipient acknowledgement — distinct from system delivery receipts
+model MessageAcknowledgement {
+  id                 String   @id @default(cuid())
+  messageRecipientId String
+  recipientId        String
+  response           String   // RECEIVED | UNDERSTOOD | WILL_DO | NEED_CLARIFICATION
+  note               String?
+  respondedAt        DateTime @default(now())
+
+  messageRecipient MessageRecipient @relation(fields: [messageRecipientId], references: [id], onDelete: Cascade)
+
+  @@index([messageRecipientId])
+  @@index([recipientId, respondedAt])
+}
+
+// Assurance timeline events: every delivery + acknowledgement milestone
+model AssuranceEvent {
+  id                 String   @id @default(cuid())
+  messageRecipientId String
+  type               String   // ACK_REQUIRED | ACK_REQUESTED | ACK_RESPONDED | ACK_REMINDER | ACK_OVERDUE | ACK_DEADLINE_SET
+  detail             String?
+  isSystemReceipt    Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  messageRecipient MessageRecipient @relation(fields: [messageRecipientId], references: [id], onDelete: Cascade)
+
+  @@index([messageRecipientId, createdAt])
+}
+
+// Persisted context-validation outcomes (CAMD Context Trust Gate)
+model ContextTrustValidation {
+  id        String   @id @default(cuid())
+  userId    String
+  subject   String   @default("live")
+  scenarioKey String? // A | B | C | D for simulated scenarios
+  overallTrustScore Float
+  freshness Float
+  reliability Float
+  consistency Float
+  decision  String   // USE_CONTEXT | REVALIDATE | IGNORE_CONTEXT
+  detailsJson String
+  simulated Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// Per-user source reliability configuration for context parameters
+model ContextSourceConfig {
+  id       String   @id @default(cuid())
+  userId   String
+  paramKey String   // network | battery | location | activity
+  reliabilityScore Float
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, paramKey])
 }
 
 model DeliveryAttempt {

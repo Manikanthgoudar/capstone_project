@@ -1,18 +1,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Search, Download, ChevronLeft, ChevronRight, ChevronDown, Inbox,
-  AlertCircle, Calendar,
+  AlertCircle, Calendar, BadgeCheck, Clock,
 } from 'lucide-react';
 import { PageHeader } from '../components/layout/AppLayout';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { MessageStatusChip, PriorityChip, ChannelChip } from '../components/ui/StatusChip';
+import { MessageStatusChip, PriorityChip, ChannelChip, AckStatusChip } from '../components/ui/StatusChip';
 import { TableRowSkeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { DeliveryTimeline } from '../components/DeliveryTimeline';
 import { Modal } from '../components/ui/Modal';
 import { apiGet } from '../api/client';
-import { MessageRecipient, MessageStatus } from '../types';
+import { MessageRecipient, MessageStatus, AssuranceTimelineEntry } from '../types';
 
 const STATUSES: MessageStatus[] = ['QUEUED', 'DEFERRED', 'SENT', 'DELIVERED', 'READ', 'FAILED'];
 
@@ -22,6 +22,17 @@ export function Tracking() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<MessageRecipient | null>(null);
+  const [assuranceTimeline, setAssuranceTimeline] = useState<AssuranceTimelineEntry[] | null>(null);
+
+  const openAssuranceTimeline = async (mrId: string) => {
+    setAssuranceTimeline(null);
+    try {
+      const r = await apiGet<{ timeline: AssuranceTimelineEntry[] }>(`/assurance/timeline/${mrId}`);
+      setAssuranceTimeline(r.timeline);
+    } catch {
+      setAssuranceTimeline([]);
+    }
+  };
 
   const [filters, setFilters] = useState({
     search: '',
@@ -125,7 +136,7 @@ export function Tracking() {
           <table className="w-full min-w-[640px]" role="table">
             <thead>
               <tr className="border-b border-slate-100">
-                {['Subject', 'Sender', 'Recipient', 'Priority', 'Channel', 'Status', 'Attempts', 'Queued at', ''].map((h) => (
+                {['Subject', 'Sender', 'Recipient', 'Priority', 'Channel', 'Status', 'Assurance', 'Attempts', 'Queued at', ''].map((h) => (
                   <th key={h} scope="col" className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">
                     {h}
                   </th>
@@ -134,10 +145,10 @@ export function Tracking() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                [...Array(8)].map((_, i) => <TableRowSkeleton key={i} cols={9} />)
+                [...Array(8)].map((_, i) => <TableRowSkeleton key={i} cols={10} />)
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <EmptyState
                       icon={Inbox}
                       title="No messages found"
@@ -156,13 +167,28 @@ export function Tracking() {
                     <td className="px-4 py-3"><PriorityChip priority={item.message.priority as never} /></td>
                     <td className="px-4 py-3">{item.channel ? <ChannelChip channel={item.channel} /> : <span className="text-xs text-slate-400">—</span>}</td>
                     <td className="px-4 py-3"><MessageStatusChip status={item.status} /></td>
+                    <td className="px-4 py-3">
+                      {item.message.requireAcknowledgement ? (
+                        item.ackStatus ? (
+                          <AckStatusChip status={item.ackStatus as never} />
+                        ) : (
+                          <AckStatusChip status="AWAITING" />
+                        )
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-sm text-slate-600 text-center">{item.retryCount}</td>
                     <td className="px-4 py-3 text-xs text-slate-400 whitespace-nowrap">
                       {new Date(item.queuedAt).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td className="px-4 py-3">
                       <button
-                        onClick={() => setSelected(item)}
+                        onClick={() => {
+                          setSelected(item);
+                          setAssuranceTimeline(null);
+                          if (item.message.requireAcknowledgement) openAssuranceTimeline(item.id);
+                        }}
                         className="p-1.5 rounded-lg hover:bg-teal-50 text-slate-400 hover:text-teal-600 transition-colors focus:outline-none focus:ring-2 focus:ring-teal-400"
                         aria-label="View details"
                       >
@@ -211,6 +237,51 @@ export function Tracking() {
                 decisionReason={selected.decisionReason}
               />
             </div>
+
+            {selected.message.requireAcknowledgement && (
+              <div>
+                <h4 className="font-semibold text-slate-700 mb-2 text-sm flex items-center gap-2">
+                  <BadgeCheck size={14} className="text-teal-500" />
+                  Assurance — acknowledgement tracking
+                </h4>
+                <div className="p-3 rounded-xl bg-sage-50/60 border border-sage-100 text-sm space-y-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-slate-500">Required response:</span>
+                    <span className="text-xs font-semibold text-teal-700">
+                      {(selected.message.requiredAcknowledgement ?? '—').replace(/_/g, ' ')}
+                    </span>
+                    {selected.ackStatus && <AckStatusChip status={selected.ackStatus as never} />}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+                    <Clock size={12} />
+                    <span>
+                      Acknowledged: {selected.acknowledgedAt ? new Date(selected.acknowledgedAt).toLocaleString() : 'awaiting response'}
+                    </span>
+                  </div>
+                </div>
+                {assuranceTimeline && (
+                  <div className="mt-3">
+                    <h5 className="text-xs font-semibold text-slate-600 mb-2">Assurance timeline (every delivery &amp; acknowledgement event)</h5>
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                      {assuranceTimeline.length === 0 ? (
+                        <p className="text-xs text-slate-400">No assurance events yet.</p>
+                      ) : assuranceTimeline.map((e, i) => (
+                        <div key={i} className={`flex items-start gap-2 p-2 rounded-lg text-xs border ${e.system ? 'bg-slate-50 border-slate-100' : 'bg-teal-50 border-teal-100'}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full mt-1 flex-shrink-0 ${e.system ? 'bg-slate-300' : 'bg-teal-500'}`} />
+                          <div className="flex-1 min-w-0">
+                            <span className="font-medium text-slate-700">{e.label}</span>
+                            {e.detail && <p className="text-slate-500 mt-0.5">{e.detail}</p>}
+                          </div>
+                          <span className="text-slate-400 whitespace-nowrap">
+                            {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {selected.attempts && selected.attempts.length > 0 && (
               <div>

@@ -101,3 +101,54 @@ export function ChannelChip({ channel }: { channel: string }) {
   const { label, variant } = map[channel] ?? { label: channel, variant: 'slate' as Variant };
   return <StatusChip label={label} variant={variant} />;
 }
+
+// ── CAMD Message Assurance ──
+
+type AckStatusName = 'AWAITING' | 'ACKNOWLEDGED' | 'ACTION_ACCEPTED' | 'CLARIFICATION_REQUESTED';
+
+export function AckStatusChip({ status }: { status: AckStatusName }) {
+  const map: Record<AckStatusName, { label: string; variant: Variant }> = {
+    AWAITING: { label: 'Awaiting acknowledgement', variant: 'amber' },
+    ACKNOWLEDGED: { label: 'Acknowledged', variant: 'green' },
+    ACTION_ACCEPTED: { label: 'Action accepted', variant: 'teal' },
+    CLARIFICATION_REQUESTED: { label: 'Clarification requested', variant: 'sky' },
+  };
+  const { label, variant } = map[status] ?? { label: status, variant: 'slate' as Variant };
+  return <StatusChip label={label} variant={variant} dot />;
+}
+
+export function ResponseChip({ response }: { response: string }) {
+  const map: Record<string, { label: string; variant: Variant }> = {
+    RECEIVED: { label: 'Received', variant: 'green' },
+    UNDERSTOOD: { label: 'Understood', variant: 'teal' },
+    WILL_DO: { label: 'Will do', variant: 'sky' },
+    NEED_CLARIFICATION: { label: 'Need clarification', variant: 'amber' },
+  };
+  const { label, variant } = map[response] ?? { label: response, variant: 'slate' as Variant };
+  return <StatusChip label={label} variant={variant} />;
+}
+
+// ── CAMD Context Trust Gate ──
+
+type ValidityName = 'VERIFIED' | 'STALE' | 'CONFLICT' | 'MISSING';
+
+export function ValidityChip({ validity }: { validity: ValidityName }) {
+  const map: Record<ValidityName, { label: string; variant: Variant }> = {
+    VERIFIED: { label: 'Verified', variant: 'green' },
+    STALE: { label: 'Stale', variant: 'amber' },
+    CONFLICT: { label: 'Conflict', variant: 'coral' },
+    MISSING: { label: 'Missing', variant: 'slate' },
+  };
+  const { label, variant } = map[validity] ?? { label: validity, variant: 'slate' as Variant };
+  return <StatusChip label={label} variant={variant} dot />;
+}
+
+export function TrustDecisionChip({ decision }: { decision: 'USE_CONTEXT' | 'REVALIDATE' | 'IGNORE_CONTEXT' }) {
+  const map: Record<string, { label: string; variant: Variant }> = {
+    USE_CONTEXT: { label: 'Use context', variant: 'green' },
+    REVALIDATE: { label: 'Revalidate / conservative', variant: 'amber' },
+    IGNORE_CONTEXT: { label: 'Ignore context', variant: 'coral' },
+  };
+  const { label, variant } = map[decision] ?? { label: decision, variant: 'slate' as Variant };
+  return <StatusChip label={label} variant={variant} dot />;
+}

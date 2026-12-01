@@ -38,8 +38,14 @@ export const sendMessageSchema = z.object({
   guestEmails: z.array(z.string().email()).default([]),
   priority: z.enum(['URGENT', 'NORMAL', 'LOW']).default('NORMAL'),
   mediaUrl: z.string().url().optional(),
+  // CAMD Message Assurance
+  requireAcknowledgement: z.boolean().optional().default(false),
+  requiredAcknowledgement: z.enum(['RECEIVED', 'UNDERSTOOD', 'WILL_DO', 'NEED_CLARIFICATION']).optional(),
+  ackDeadlineMinutes: z.number().int().min(5).max(20160).optional(),
 }).refine((d) => d.recipientIds.length + d.guestEmails.length > 0, {
   message: 'At least one recipient or guest email is required',
+}).refine((d) => !d.requireAcknowledgement || !!d.requiredAcknowledgement, {
+  message: 'A required acknowledgement response must be chosen when acknowledgement is required',
 });
 
 export const policySchema = z.object({

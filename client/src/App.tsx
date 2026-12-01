@@ -8,7 +8,9 @@ import { SignUp } from './pages/SignUp';
 import { SignIn } from './pages/SignIn';
 import { Overview } from './pages/Overview';
 import { LiveContext } from './pages/LiveContext';
+import { TrustGate } from './pages/TrustGate';
 import { Compose } from './pages/Compose';
+import { Assurance } from './pages/Assurance';
 import { Policies } from './pages/Policies';
 import { Tracking } from './pages/Tracking';
 import { Analytics } from './pages/Analytics';
@@ -84,7 +86,9 @@ export default function App() {
           <Route index element={<Navigate to="/app/overview" replace />} />
           <Route path="overview" element={<Overview />} />
           <Route path="context" element={<LiveContext />} />
+          <Route path="trust-gate" element={<TrustGate />} />
           <Route path="compose" element={<Compose />} />
+          <Route path="assurance" element={<Assurance />} />
           <Route path="policies" element={<Policies />} />
           <Route path="tracking" element={<Tracking />} />
           <Route path="analytics" element={<Analytics />} />

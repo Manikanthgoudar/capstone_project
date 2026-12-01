@@ -71,9 +71,14 @@ export interface MessageRecipient {
     priority: Priority;
     createdAt: string;
     sender: { id: string; name: string };
+    requireAcknowledgement?: boolean;
+    requiredAcknowledgement?: AckResponse | null;
+    ackDeadlineMinutes?: number | null;
   };
   recipient: { id: string; name: string; email: string };
   attempts?: DeliveryAttempt[];
+  ackStatus?: AckStatus | null;
+  acknowledgedAt?: string | null;
 }
 
 export interface DeliveryAttempt {
@@ -142,4 +147,179 @@ export interface AnalyticsData {
   byNetworkState: Array<{ name: string; value: number }>;
   trend: Array<{ date: string; sent: number; failed: number; deferred: number }>;
   failureReasons: Array<{ reason: string; count: number }>;
+}
+
+
+// ── CAMD Context Trust Gate ────────────────────────────────────────────────
+
+export type ParamKey = 'network' | 'battery' | 'location' | 'activity';
+export type ParamValidity = 'VERIFIED' | 'STALE' | 'CONFLICT' | 'MISSING';
+export type TrustDecision = 'USE_CONTEXT' | 'REVALIDATE' | 'IGNORE_CONTEXT';
+
+export interface TrustParam {
+  key: ParamKey;
+  reportedValue: string;
+  lastUpdated: string | null;
+  ageMinutes: number;
+  sourceReliability: number;
+  freshness: number;
+  consistency: number;
+  quality: number;
+  validity: ParamValidity;
+  issues: string[];
+}
+
+export interface TrustBreakdown {
+  overall: number;
+  freshness: number;
+  reliability: number;
+  consistency: number;
+  decision: TrustDecision;
+  rationale: string[];
+}
+
+export interface TrustParamsResponse {
+  hasContext: boolean;
+  recipientId: string;
+  params: Array<{
+    key: ParamKey;
+    reportedValue: string;
+    lastUpdated: string | null;
+    ageMinutes?: number;
+    sourceReliability: number;
+    freshness?: number;
+    consistency?: number;
+    quality?: number;
+    validity: ParamValidity;
+    issues?: string[];
+  }>;
+  trust?: TrustBreakdown;
+}
+
+export interface DeliveryRecommendation {
+  action: 'USE_ADAPTIVE' | 'CONSERVATIVE' | 'CONSERVATIVE_FALLBACK';
+  adaptiveAllowed: boolean;
+  channelSwitchAllowed: boolean;
+  formatAdaptationAllowed: boolean;
+  quietHoursDeferAllowed: boolean;
+  criticalNeverDeferred: boolean;
+  revalidateWhen: string;
+  explanation: string[];
+}
+
+export interface TrustEvaluateResponse {
+  hasContext: boolean;
+  note?: string;
+  trust: {
+    overall: number;
+    freshness: number;
+    reliability: number;
+    consistency: number;
+    decision: TrustDecision;
+    thresholdsUsed: { useContext: number; conservativeDelivery: number; aggressiveChannelSwitch: number; formatAdaptation: number; quietHoursDefer: number };
+    params: TrustParam[];
+    rationale: string[];
+  };
+  recommendation: DeliveryRecommendation;
+  comparison: {
+    raw: { channel: string; timing: string; format: string; reason: string };
+    validated: { channel: string; timing: string; format: string; reason: string };
+    incorrectDecision: string | null;
+    saferAlternative: string;
+    rawUsesUntrusted: boolean;
+  } | null;
+}
+
+export interface TrustScenario {
+  key: 'A' | 'B' | 'C' | 'D';
+  title: string;
+  description: string;
+  simulated: true;
+  trust: { overall: number; freshness: number; reliability: number; consistency: number; decision: TrustDecision };
+  params: TrustParam[];
+  unreliableParams: string[];
+  explanation: string[];
+  rationale: string[];
+}
+
+export interface TrustHistoryEntry {
+  id: string;
+  subject: string;
+  overall: number;
+  freshness: number;
+  reliability: number;
+  consistency: number;
+  decision: TrustDecision;
+  createdAt: string;
+}
+
+// ── CAMD Message Assurance ──────────────────────────────────────────────────
+
+export type AckResponse = 'RECEIVED' | 'UNDERSTOOD' | 'WILL_DO' | 'NEED_CLARIFICATION';
+export type AckStatus = 'AWAITING' | 'ACKNOWLEDGED' | 'ACTION_ACCEPTED' | 'CLARIFICATION_REQUESTED';
+
+export interface AcknowledgementRecord {
+  id: string;
+  messageRecipientId: string;
+  response: AckResponse;
+  note: string | null;
+  respondedAt: string;
+}
+
+export interface AssuranceInboxItem {
+  id: string;
+  status: MessageStatus;
+  message: {
+    id: string;
+    subject: string;
+    body: string;
+    priority: Priority;
+    createdAt: string;
+    requireAcknowledgement: boolean;
+    requiredAcknowledgement: AckResponse | null;
+    ackDeadlineMinutes: number | null;
+    sender: { id: string; name: string; email: string };
+  };
+  requiresAck: boolean;
+  requiredAcknowledgement: AckResponse | null;
+  deadlineAt: string | null;
+  overdue: boolean;
+  awaitingAck: boolean;
+  ackStatus: AckStatus | null;
+  acknowledgedAt: string | null;
+  queuedAt: string;
+  deliveredAt: string | null;
+  readAt: string | null;
+}
+
+export interface AssurancePendingItem {
+  id: string;
+  message: {
+    id: string;
+    subject: string;
+    priority: Priority;
+    createdAt: string;
+    requiredAcknowledgement: string | null;
+    ackDeadlineMinutes: number | null;
+    sender: { id: string; name: string };
+  };
+  recipient: { id: string; name: string; email: string };
+  status: MessageStatus;
+  queuedAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+  requiredAcknowledgement: AckResponse | null;
+  deadlineAt: string | null;
+  overdue: boolean;
+  reminderAvailable: boolean;
+  lastReminderAt: string | null;
+}
+
+export interface AssuranceTimelineEntry {
+  at: string;
+  label: string;
+  detail?: string;
+  kind: string;
+  system: boolean;
 }

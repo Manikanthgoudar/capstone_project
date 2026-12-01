@@ -6,6 +6,7 @@ import { sendMessageSchema } from '../validators/schemas';
 import { evaluateDecision, Priority } from '../services/decisionEngine';
 import { loadThresholds } from '../services/contextClassifier';
 import { enqueueDelivery } from '../services/queueService';
+import { evaluateTrust, recommendDelivery, sanitizeContextForDecision, buildBundleFromHistory } from '../services/trustEngine';
 
 export function messageRoutes(prisma: PrismaClient): Router {
   const router = Router();
@@ -25,7 +26,8 @@ export function messageRoutes(prisma: PrismaClient): Router {
     if (!parsed.success) {
       throw new ApiError(400, 'Invalid message data', parsed.error.flatten());
     }
-    const { subject, body, recipientIds, guestEmails, priority, mediaUrl } = parsed.data;
+    const { subject, body, recipientIds, guestEmails, priority, mediaUrl,
+      requireAcknowledgement = false, requiredAcknowledgement, ackDeadlineMinutes } = parsed.data;
 
     // Validate registered recipient IDs
     const registeredRecipients = recipientIds.length
@@ -69,11 +71,15 @@ export function messageRoutes(prisma: PrismaClient): Router {
         body,
         mediaUrl,
         priority,
+        requireAcknowledgement,
+        requiredAcknowledgement: requireAcknowledgement ? requiredAcknowledgement : null,
+        ackDeadlineMinutes: requireAcknowledgement ? ackDeadlineMinutes ?? null : null,
         recipients: {
           create: allRecipientIds.map((rid) => ({
             recipientId: rid,
             status: 'QUEUED',
             decisionReason: 'Awaiting decision engine',
+            ...(requireAcknowledgement ? { ackStatus: 'AWAITING' } : {}),
           })),
         },
       },
@@ -83,19 +89,56 @@ export function messageRoutes(prisma: PrismaClient): Router {
     const results = [];
 
     for (const mr of message.recipients) {
-      // Load recipient's latest context
-      const latestCtx = await prisma.deviceContext.findFirst({
+      // Load recipient's context history (for the Context Trust Gate)
+      const historyRows = await prisma.deviceContext.findMany({
         where: { userId: mr.recipientId },
         orderBy: { timestamp: 'desc' },
+        take: 60,
       });
+      const history = historyRows.reverse();
+      const latestCtx = history.length ? history[history.length - 1] : null;
 
       const thresholds = await loadThresholds(prisma, mr.recipientId);
 
+      // ── CAMD Context Trust Gate: validate context quality before use ──
+      let trustNote = '';
+      let sanitizedOverrides: { networkState: string; batteryState: string; activityState: string } | null = null;
+      if (latestCtx && history.length) {
+        const bundle = buildBundleFromHistory(history as any);
+        const relRows = await prisma.contextSourceConfig.findMany({ where: { userId: mr.recipientId } });
+        const rel: Partial<Record<'network' | 'battery' | 'location' | 'activity', number>> = {};
+        for (const r of relRows) rel[r.paramKey as 'network'] = r.reliabilityScore;
+        const trust = evaluateTrust(bundle, thresholds, undefined, rel);
+        const rec = recommendDelivery(trust, priority as 'URGENT' | 'NORMAL' | 'LOW');
+        if (trust.decision !== 'USE_CONTEXT') {
+          sanitizedOverrides = sanitizeContextForDecision(trust);
+          trustNote =
+            `[Trust Gate ${trust.overall.toFixed(2)} — ${trust.decision}] Context ${trust.decision === 'IGNORE_CONTEXT' ? 'ignored' : 'only partially trusted'}; conservative delivery applied. `;
+        }
+        // Persist the validation outcome
+        await prisma.contextTrustValidation.create({
+          data: {
+            userId: req.user!.userId,
+            subject: `send:${message.id}:${mr.recipientId}`,
+            overallTrustScore: trust.overall,
+            freshness: trust.freshness,
+            reliability: trust.reliability,
+            consistency: trust.consistency,
+            decision: trust.decision,
+            detailsJson: JSON.stringify({
+              recommendation: { action: rec.action, adaptiveAllowed: rec.adaptiveAllowed },
+              params: trust.params.map((p) => ({ key: p.key, validity: p.validity })),
+            }),
+            simulated: false,
+          },
+        }).catch(() => {});
+      }
+
       const classified = latestCtx
         ? {
-            networkState: latestCtx.networkState,
-            batteryState: latestCtx.batteryState,
-            activityState: latestCtx.activityState,
+            networkState: sanitizedOverrides ? sanitizedOverrides.networkState as typeof latestCtx.networkState : latestCtx.networkState,
+            batteryState: sanitizedOverrides ? sanitizedOverrides.batteryState as typeof latestCtx.batteryState : latestCtx.batteryState,
+            activityState: sanitizedOverrides ? sanitizedOverrides.activityState as typeof latestCtx.activityState : latestCtx.activityState,
             timeWindow: latestCtx.timeWindow,
             isOnline: latestCtx.isOnline,
             localHour: latestCtx.localHour,
@@ -136,6 +179,7 @@ export function messageRoutes(prisma: PrismaClient): Router {
       }
 
       const timing = decision.timing;
+      if (trustNote) decision.reason = trustNote + decision.reason;
       const status = timing === 'IMMEDIATE' ? 'QUEUED' : 'DEFERRED';
 
       const updated = await prisma.messageRecipient.update({
@@ -156,6 +200,26 @@ export function messageRoutes(prisma: PrismaClient): Router {
       } else {
         // Deferred without explicit time, retry in 5 min
         await enqueueDelivery(mr.id, 5 * 60 * 1000);
+      }
+
+      // Assurance events for acknowledgement requests
+      if (requireAcknowledgement) {
+        await prisma.assuranceEvent.create({
+          data: {
+            messageRecipientId: mr.id,
+            type: 'ACK_REQUESTED',
+            detail: `Sender requires "${(requiredAcknowledgement ?? 'RECEIVED').replace(/_/g, ' ')}" from the recipient.`,
+          },
+        }).catch(() => {});
+        if (ackDeadlineMinutes) {
+          await prisma.assuranceEvent.create({
+            data: {
+              messageRecipientId: mr.id,
+              type: 'ACK_DEADLINE_SET',
+              detail: `Acknowledgement deadline: ${ackDeadlineMinutes} minutes.`,
+            },
+          }).catch(() => {});
+        }
       }
 
       results.push({
@@ -200,6 +264,14 @@ export function messageRoutes(prisma: PrismaClient): Router {
       where: { id: mr.id },
       data: { status: 'READ', readAt: new Date() },
     });
+    await prisma.assuranceEvent.create({
+      data: {
+        messageRecipientId: mr.id,
+        type: 'READ',
+        detail: 'Read (system receipt — read receipt, not a recipient response).',
+        isSystemReceipt: true,
+      },
+    }).catch(() => {});
     res.json({ messageRecipient: updated });
   });
 

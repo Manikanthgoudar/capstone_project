@@ -145,3 +145,44 @@ Server (Express + Socket.IO)
 PostgreSQL   ── messages, context snapshots, decisions, delivery log
 Redis        ── BullMQ job queue
 ```
+
+
+---
+
+## CAMD Context Trust Gate
+
+A context-validation module that verifies the quality and reliability of recipient
+context **before** the adaptive delivery policies use it.
+
+- **Sidebar module:** *Context Trust Gate*
+- **Trust Score** = `0.4 × Freshness + 0.3 × Reliability + 0.3 × Consistency` (all normalised 0–1)
+  - Freshness decays exponentially with the age of each parameter (per-parameter half-lives).
+  - Reliability comes from per-parameter source reliability configuration (editable in the UI).
+  - Consistency cross-checks related indicators (e.g. "4G Excellent" vs. 820 ms RTT).
+- **Decision rules:** ≥ 0.80 use context · 0.50–0.79 revalidate / conservative delivery ·
+  < 0.50 ignore context. Each delivery action has its own confidence threshold, and
+  critical (URGENT) messages are never deferred solely because of uncertain context.
+- **Conflict scenarios A–D** (network contradiction, stale battery, location vs. device
+  context, missing data) are demonstrated with clearly-marked simulated data.
+- **Compare Decisions** shows the decision made with raw vs. validated context, the
+  incorrect decision identified, and the safer alternative selected.
+- Validation outcomes are persisted in the `ContextTrustValidation` table; the send
+  pipeline (`POST /api/messages`) runs the gate before invoking the decision engine.
+
+## CAMD Message Assurance
+
+Extends delivery tracking with explicit **recipient acknowledgement** tracking.
+
+- **Compose:** optional *Require acknowledgement* setting with the required response
+  (Received / Understood / Will do / Need clarification) and a configurable deadline.
+- **Recipient inbox** (Message Assurance → Recipient inbox): acknowledgement buttons and
+  an optional note. An acknowledgement is the recipient's explicit response — it is
+  distinct from system-generated delivery/read receipts and does not prove the promised
+  action was performed.
+- **Sender dashboard:** awaiting / acknowledged / action accepted / clarification
+  requested states, overdue detection, and a manual **Send reminder** action with a
+  30-minute cooldown (recipients are never spammed automatically).
+- **Assurance timeline** records every delivery and acknowledgement event, marking each
+  entry as a *system receipt* or an *explicit event*.
+- **Demonstration mode** seeds a Demo Sender and Demo Recipient account plus sample
+  acknowledgement-required messages in both directions.

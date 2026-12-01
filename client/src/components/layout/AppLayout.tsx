@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Radio, Send, ScrollText, BarChart3, Settings as SettingsIcon,
-  Menu, X, ChevronRight, LogOut, CircleUserRound,
+  Menu, X, ChevronRight, LogOut, CircleUserRound, ShieldCheck, BadgeCheck,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { SignalPulse } from '../ui/SignalPulse';
@@ -10,7 +10,9 @@ import { SignalPulse } from '../ui/SignalPulse';
 const NAV_ITEMS = [
   { to: '/app/overview', label: 'Overview', icon: LayoutDashboard },
   { to: '/app/context', label: 'Live Context', icon: Radio },
+  { to: '/app/trust-gate', label: 'Context Trust Gate', icon: ShieldCheck },
   { to: '/app/compose', label: 'Compose', icon: Send },
+  { to: '/app/assurance', label: 'Message Assurance', icon: BadgeCheck },
   { to: '/app/policies', label: 'Policies', icon: ScrollText },
   { to: '/app/tracking', label: 'Tracking', icon: BarChart3 },
   { to: '/app/analytics', label: 'Analytics', icon: BarChart3 },

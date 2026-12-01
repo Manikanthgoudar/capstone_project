@@ -12,6 +12,8 @@ import { policyRoutes } from './routes/policies';
 import { trackingRoutes } from './routes/tracking';
 import { analyticsRoutes } from './routes/analytics';
 import { settingsRoutes } from './routes/settings';
+import { trustRoutes } from './routes/trust';
+import { assuranceRoutes } from './routes/assurance';
 
 export function createApp(prisma: PrismaClient): express.Application {
   const app = express();
@@ -40,6 +42,8 @@ export function createApp(prisma: PrismaClient): express.Application {
   const { router: settingsRouter, emailTrackingRouter } = settingsRoutes(prisma);
   app.use('/api/settings', settingsRouter);
   app.use('/api/track', emailTrackingRouter);
+  app.use('/api/trust', trustRoutes(prisma));
+  app.use('/api/assurance', assuranceRoutes(prisma));
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });

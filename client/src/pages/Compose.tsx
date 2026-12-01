@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, KeyboardEvent } from 'react';
-import { Send, X, AlertCircle, CheckCircle2, Clock, Zap, Info } from 'lucide-react';
+import { Send, X, AlertCircle, CheckCircle2, Clock, Zap, Info, BadgeCheck } from 'lucide-react';
 import { PageHeader } from '../components/layout/AppLayout';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -55,6 +55,11 @@ export function Compose() {
     priority: 'NORMAL' as 'URGENT' | 'NORMAL' | 'LOW',
     mediaUrl: '',
   });
+
+  // CAMD Message Assurance settings
+  const [requireAck, setRequireAck] = useState(false);
+  const [requiredResponse, setRequiredResponse] = useState<'RECEIVED' | 'UNDERSTOOD' | 'WILL_DO' | 'NEED_CLARIFICATION'>('UNDERSTOOD');
+  const [ackDeadlineHours, setAckDeadlineHours] = useState(4);
 
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
@@ -141,10 +146,18 @@ export function Compose() {
         recipientIds,
         guestEmails,
         ...(form.mediaUrl ? { mediaUrl: form.mediaUrl } : {}),
+        ...(requireAck
+          ? {
+              requireAcknowledgement: true,
+              requiredAcknowledgement: requiredResponse,
+              ackDeadlineMinutes: ackDeadlineHours * 60,
+            }
+          : {}),
       });
       setResult(data);
       setTags([]);
       setForm({ subject: '', body: '', priority: 'NORMAL', mediaUrl: '' });
+      setRequireAck(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send');
     } finally {
@@ -340,6 +353,75 @@ export function Compose() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* ── CAMD Message Assurance ── */}
+            <div className="p-4 rounded-xl bg-sage-50/60 border border-sage-100">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireAck}
+                  onChange={(e) => setRequireAck(e.target.checked)}
+                  className="w-4 h-4 accent-teal-500"
+                  id="require-ack"
+                />
+                <span className="text-sm font-medium text-slate-700">Require acknowledgement</span>
+                <BadgeCheck size={15} className="text-teal-500 ml-auto" />
+              </label>
+              <p className="text-xs text-slate-500 mt-1.5 ml-7">
+                Recipients must send an explicit response. Delivery receipts (delivered/read) are system-generated and never count as an acknowledgement.
+              </p>
+
+              {requireAck && (
+                <div className="mt-4 ml-7 space-y-3">
+                  <div>
+                    <span className="block text-xs font-medium text-slate-600 mb-1.5">Required response from recipient</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {([
+                        { v: 'RECEIVED', l: 'Received' },
+                        { v: 'UNDERSTOOD', l: 'Understood' },
+                        { v: 'WILL_DO', l: 'Will do' },
+                        { v: 'NEED_CLARIFICATION', l: 'Need clarification' },
+                      ] as const).map(({ v, l }) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setRequiredResponse(v)}
+                          className={`py-2 px-2 rounded-xl text-xs font-medium border transition-all ${
+                            requiredResponse === v
+                              ? 'bg-teal-500 text-white border-teal-500'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
+                          }`}
+                          aria-pressed={requiredResponse === v}
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="ack-deadline" className="block text-xs font-medium text-slate-600 mb-1.5">
+                      Acknowledgement deadline
+                    </label>
+                    <select
+                      id="ack-deadline"
+                      value={ackDeadlineHours}
+                      onChange={(e) => setAckDeadlineHours(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-400"
+                    >
+                      <option value={1}>1 hour</option>
+                      <option value={4}>4 hours</option>
+                      <option value={12}>12 hours</option>
+                      <option value={24}>1 day</option>
+                      <option value={72}>3 days</option>
+                      <option value={168}>1 week</option>
+                    </select>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      If the deadline passes, you can send one manual reminder from the Message Assurance page. Recipients are never spammed automatically.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Optional media URL */}
