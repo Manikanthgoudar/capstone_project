@@ -7,6 +7,7 @@ import { evaluateDecision, Priority } from '../services/decisionEngine';
 import { loadThresholds } from '../services/contextClassifier';
 import { enqueueDelivery } from '../services/queueService';
 import { evaluateTrust, recommendDelivery, sanitizeContextForDecision, buildBundleFromHistory } from '../services/trustEngine';
+import { emailRecipientCopy, notifySenderOfSend } from '../services/emailNotifications';
 
 export function messageRoutes(prisma: PrismaClient): Router {
   const router = Router();
@@ -42,11 +43,16 @@ export function messageRoutes(prisma: PrismaClient): Router {
 
     // Resolve guest emails → upsert a lightweight user record so delivery works
     const guestIds: string[] = [];
+    // Track which recipient IDs are external (not pre-registered) so we can
+    // force the EMAIL channel for them.
+    const externalRecipientIds = new Set<string>();
     for (const email of guestEmails) {
       const existing = await prisma.user.findUnique({ where: { email } });
       if (existing) {
         // Already registered — just add their id (avoid duplicates)
         if (!recipientIds.includes(existing.id)) guestIds.push(existing.id);
+        // Also treat as external if they have an empty passwordHash (placeholder)
+        if (!existing.passwordHash) externalRecipientIds.add(existing.id);
       } else {
         // Create a placeholder account so the message recipient row is valid.
         // They can claim their account later via sign-up with the same email.
@@ -59,6 +65,7 @@ export function messageRoutes(prisma: PrismaClient): Router {
           },
         });
         guestIds.push(guest.id);
+        externalRecipientIds.add(guest.id);
       }
     }
 
@@ -152,6 +159,8 @@ export function messageRoutes(prisma: PrismaClient): Router {
       });
 
       let decision: ReturnType<typeof evaluateDecision>;
+      const isExternal = externalRecipientIds.has(mr.recipientId);
+
       if (classified) {
         decision = evaluateDecision(
           classified as Parameters<typeof evaluateDecision>[0],
@@ -160,7 +169,6 @@ export function messageRoutes(prisma: PrismaClient): Router {
           policies
         );
       } else {
-        // No context at all — treat as unknown but online with strong network defaults
         decision = evaluateDecision(
           {
             networkState: 'MODERATE',
@@ -176,6 +184,17 @@ export function messageRoutes(prisma: PrismaClient): Router {
           policies
         );
         decision.reason = 'No context data yet — ' + decision.reason.toLowerCase();
+      }
+
+      // External (non-registered) recipients cannot receive in-app or push messages.
+      // Force EMAIL channel. If SMTP is not configured, the queue worker will
+      // record a FAILURE with a clear error message — never silently pretend to deliver.
+      if (isExternal && decision.channel !== 'EMAIL' && decision.channel !== 'SMS') {
+        decision = {
+          ...decision,
+          channel: 'EMAIL',
+          reason: decision.reason + ' | External recipient — forced to EMAIL channel.',
+        };
       }
 
       const timing = decision.timing;
@@ -202,9 +221,15 @@ export function messageRoutes(prisma: PrismaClient): Router {
         await enqueueDelivery(mr.id, 5 * 60 * 1000);
       }
 
+      // ── Real-inbox email delivery ──
+      // Always send a copy to the recipient's real email address (e.g. their
+      // Gmail) and notify the sender at their own inbox. Runs only when SMTP
+      // is configured; failures never break the send.
+      await emailRecipientCopy(prisma, mr.id).catch(() => {});
+      await notifySenderOfSend(prisma, mr.id).catch(() => {});
+
       // Assurance events for acknowledgement requests
-      if (requireAcknowledgement) {
-        await prisma.assuranceEvent.create({
+      if (requireAcknowledgement) {        await prisma.assuranceEvent.create({
           data: {
             messageRecipientId: mr.id,
             type: 'ACK_REQUESTED',

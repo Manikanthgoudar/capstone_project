@@ -83,7 +83,23 @@ export function Settings() {
   const [retentionMsg, setRetentionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Channels
-  const [channels, setChannels] = useState<Record<string, { available: boolean; configured: boolean }>>({});
+  const [channels, setChannels] = useState<Record<string, { available: boolean; configured: boolean; host?: string | null; user?: string | null }>>({});
+
+  // Test email
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailMsg, setTestEmailMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const sendTestEmail = async () => {
+    setTestingEmail(true);
+    setTestEmailMsg(null);
+    try {
+      const r = await apiPost<{ sent: boolean; to: string }>('/settings/test-email');
+      setTestEmailMsg({ ok: true, text: `Test email sent to ${r.to}. Check your inbox (and spam folder).` });
+    } catch (e) {
+      setTestEmailMsg({ ok: false, text: e instanceof Error ? e.message : 'Test email failed' });
+    } finally {
+      setTestingEmail(false);
+    }
+  };
 
   useEffect(() => {
     apiGet<{ thresholds: Thresholds }>('/settings/thresholds').then((r) => {
@@ -268,7 +284,7 @@ export function Settings() {
           {Object.entries({
             'In-App (WebSocket)': channels.inApp,
             'Web Push': channels.push,
-            'Email (SMTP)': channels.email,
+            'Email (SMTP / Gmail)': channels.email,
             'SMS (Twilio)': channels.sms,
           }).map(([label, status]) => (
             <div key={label} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -284,6 +300,50 @@ export function Settings() {
               )}
             </div>
           ))}
+
+          {/* Real email delivery — Gmail */}
+          <div className="p-4 rounded-xl bg-teal-50/60 border border-teal-100">
+            <h4 className="text-sm font-semibold text-teal-800 mb-1">Real email delivery (Gmail SMTP)</h4>
+            {channels.email?.configured ? (
+              <p className="text-xs text-teal-700 mb-3">
+                Configured — sending as <strong>{channels.email.user}</strong> via {channels.email.host}.
+                Every message is emailed to the recipient's real Gmail inbox, and you receive delivery + acknowledgement notifications by email.
+              </p>
+            ) : (
+              <div className="text-xs text-slate-600 mb-3 space-y-1.5">
+                <p className="font-medium text-coral-600">Not configured — messages only reach online in-app recipients.</p>
+                <p>To deliver real emails:</p>
+                <ol className="list-decimal ml-4 space-y-1">
+                  <li>Enable 2-Step Verification on your Google account.</li>
+                  <li>Go to <strong>Google Account → Security → 2-Step Verification → App passwords</strong> and create a 16-character password for "Mail".</li>
+                  <li>Open <code className="bg-slate-100 px-1 rounded">m:\Mobile_computing\server\.env</code> and set:
+                    <pre className="mt-1 bg-slate-100 p-2 rounded text-[11px]">{'SMTP_USER="youraddress@gmail.com"\nSMTP_PASS="xxxx xxxx xxxx xxxx"'}</pre>
+                  </li>
+                  <li>Restart the server: <code className="bg-slate-100 px-1 rounded">npm run dev</code></li>
+                  <li>Click <strong>Send test email</strong> below to verify.</li>
+                </ol>
+              </div>
+            )}
+            <Button
+              variant={channels.email?.configured ? 'primary' : 'outline'}
+              size="sm"
+              loading={testingEmail}
+              onClick={sendTestEmail}
+            >
+              Send test email to my inbox
+            </Button>
+            {testEmailMsg && (
+              <div className={`mt-3 p-3 rounded-xl text-xs border ${
+                testEmailMsg.ok
+                  ? 'bg-sage-50 border-sage-100 text-sage-700'
+                  : 'bg-coral-50 border-coral-100 text-coral-700'
+              }`}>
+                {testEmailMsg.ok
+                  ? `✔ ${testEmailMsg.text}`
+                  : `✗ ${testEmailMsg.text}`}
+              </div>
+            )}
+          </div>
         </div>
       </Section>
 

@@ -26,13 +26,7 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
       ...(hasDate ? { queuedAt: dateFilter } : {}),
     } as any;
 
-    const [
-      totalMessages,
-      byStatus,
-      byChannel,
-      byPriority,
-      byNetworkState,
-    ] = await Promise.all([
+    const [totalMessages, byStatus, byChannel, byNetworkState, attemptStats] = await Promise.all([
       prisma.messageRecipient.count({ where: baseWhere }),
 
       prisma.messageRecipient.groupBy({
@@ -47,13 +41,6 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
         _count: true,
       }),
 
-      prisma.messageRecipient.groupBy({
-        by: ['status'],
-        where: baseWhere,
-        _count: true,
-      }),
-
-      // Context stats per network condition
       prisma.deviceContext.groupBy({
         by: ['networkState'],
         where: {
@@ -62,16 +49,68 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
         },
         _count: true,
       }),
+
+      // ── Honest attempt-based stats ──────────────────────────────────────
+      // These are computed from DeliveryAttempt records (actual send attempts)
+      // so they cannot be inflated by messages that were never really attempted.
+      prisma.deliveryAttempt.groupBy({
+        by: ['outcome'],
+        where: {
+          messageRecipient: {
+            OR: [{ recipientId: userId }, { message: { senderId: userId } }],
+            ...(hasDate ? { queuedAt: dateFilter } : {}),
+          },
+        },
+        _count: true,
+      }),
     ]);
 
-    // Success rate
     type StatusRow = { status: string; _count: number };
-    const sentCount = (byStatus as StatusRow[]).filter((s) => ['SENT', 'DELIVERED', 'READ'].includes(s.status)).reduce((a: number, b: StatusRow) => a + b._count, 0);
-    const failedCount = (byStatus as StatusRow[]).find((s: StatusRow) => s.status === 'FAILED')?._count ?? 0;
-    const successRate = totalMessages > 0 ? Math.round((sentCount / totalMessages) * 100) : 0;
+    type AttemptRow = { outcome: string; _count: number };
 
-    // Deferred vs immediate
-    const deferredCount = (byStatus as StatusRow[]).find((s: StatusRow) => s.status === 'DEFERRED')?._count ?? 0;
+    const failedCount = (byStatus as StatusRow[]).find((s) => s.status === 'FAILED')?._count ?? 0;
+    const deferredCount = (byStatus as StatusRow[]).find((s) => s.status === 'DEFERRED')?._count ?? 0;
+    // "sentCount" = messages that at least reached the SENT state
+    const sentCount = (byStatus as StatusRow[])
+      .filter((s) => ['SENT', 'DELIVERED', 'READ'].includes(s.status))
+      .reduce((a, b) => a + (b._count as number), 0);
+
+    // ── Honest success-rate computation ─────────────────────────────────
+    // Based on delivery attempts, not on message status alone.
+    const totalAttempts = (attemptStats as AttemptRow[]).reduce((a, b) => a + (b._count as number), 0);
+    const successAttempts = (attemptStats as AttemptRow[]).find((r) => r.outcome === 'SUCCESS')?._count ?? 0;
+    const failAttempts = (attemptStats as AttemptRow[]).find((r) => r.outcome === 'FAILURE')?._count ?? 0;
+
+    // If no attempts exist yet show null (displayed as "N/A" in the UI)
+    const deliverySuccessRate = totalAttempts > 0
+      ? Math.round((successAttempts / totalAttempts) * 100)
+      : null;
+    const failureRate = totalAttempts > 0
+      ? Math.round((failAttempts / totalAttempts) * 100)
+      : null;
+
+    // Acknowledgement rate from messages that required it
+    const [ackRequired, ackDone] = await Promise.all([
+      prisma.messageRecipient.count({
+        where: { ...baseWhere, message: { requireAcknowledgement: true } },
+      }),
+      prisma.messageRecipient.count({
+        where: {
+          ...baseWhere,
+          message: { requireAcknowledgement: true },
+          acknowledgedAt: { not: null },
+        },
+      }),
+    ]);
+    const acknowledgementRate = ackRequired > 0
+      ? Math.round((ackDone / ackRequired) * 100)
+      : null;
+
+    // ── Confirmed delivered ──────────────────────────────────────────────
+    const confirmedDelivered = (byStatus as StatusRow[])
+      .filter((s) => ['DELIVERED', 'READ'].includes(s.status))
+      .reduce((a, b) => a + (b._count as number), 0);
+
     const immediateCount = totalMessages - deferredCount;
 
     // Average delivery latency (sentAt - queuedAt) in ms
@@ -82,11 +121,13 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
     });
     const avgLatencyMs = latencyRows.length > 0
       ? Math.round(
-          latencyRows.reduce((acc: number, r: { queuedAt: Date; sentAt: Date | null }) => acc + (r.sentAt!.getTime() - r.queuedAt!.getTime()), 0) / latencyRows.length
+          latencyRows.reduce(
+            (acc, r) => acc + (r.sentAt!.getTime() - r.queuedAt!.getTime()), 0
+          ) / latencyRows.length
         )
       : null;
 
-    // Daily delivery trend (last 30 days or date range)
+    // Daily trend
     const trendFrom = from ? new Date(from) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const trendRows = await prisma.messageRecipient.findMany({
       where: {
@@ -106,7 +147,6 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
       else if (row.status === 'FAILED') trendMap[day].failed++;
       else if (row.status === 'DEFERRED') trendMap[day].deferred++;
     }
-
     const trend = Object.entries(trendMap).map(([date, counts]) => ({ date, ...counts }));
 
     // Failure reasons
@@ -122,17 +162,32 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
       summary: {
         totalMessages,
         sentCount,
+        confirmedDelivered,
         failedCount,
         deferredCount,
         immediateCount,
-        successRate,
+        // Honest attempt-based rates (null = no attempts yet → show N/A)
+        deliverySuccessRate,
+        failureRate,
+        acknowledgementRate,
+        ackRequired,
+        ackDone,
+        totalAttempts,
+        successAttempts,
+        failAttempts,
+        // Keep legacy successRate for backward compat (now attempt-based too)
+        successRate: deliverySuccessRate,
         avgLatencyMs,
       },
-      byStatus: (byStatus as Array<{ status: string; _count: number }>).map((s) => ({ name: s.status, value: s._count })),
-      byChannel: (byChannel as Array<{ channel: string | null; _count: number }>).map((c) => ({ name: c.channel, value: c._count })),
-      byNetworkState: (byNetworkState as Array<{ networkState: string; _count: number }>).map((n) => ({ name: n.networkState, value: n._count })),
+      byStatus: (byStatus as Array<{ status: string; _count: number }>)
+        .map((s) => ({ name: s.status, value: s._count })),
+      byChannel: (byChannel as Array<{ channel: string | null; _count: number }>)
+        .map((c) => ({ name: c.channel ?? 'Unknown', value: c._count })),
+      byNetworkState: (byNetworkState as Array<{ networkState: string; _count: number }>)
+        .map((n) => ({ name: n.networkState, value: n._count })),
       trend,
-      failureReasons: (failureReasons as Array<{ lastError: string | null; _count: number }>).map((f) => ({ reason: f.lastError ?? 'Unknown', count: f._count })),
+      failureReasons: (failureReasons as Array<{ lastError: string | null; _count: number }>)
+        .map((f) => ({ reason: f.lastError ?? 'Unknown', count: f._count })),
     });
   });
 
@@ -140,48 +195,52 @@ export function analyticsRoutes(prisma: PrismaClient): Router {
   router.get('/overview', async (req: Request, res: Response) => {
     const userId = req.user!.userId;
 
-    const [totalSent, pending, failed, recentDecisions, deviceCount] = await Promise.all([
-      prisma.messageRecipient.count({
-        where: {
-          OR: [{ recipientId: userId }, { message: { senderId: userId } }],
-          status: { in: ['SENT', 'DELIVERED', 'READ'] },
-        },
-      }),
-      prisma.messageRecipient.count({
-        where: {
-          OR: [{ recipientId: userId }, { message: { senderId: userId } }],
-          status: { in: ['QUEUED', 'DEFERRED'] },
-        },
-      }),
-      prisma.messageRecipient.count({
-        where: {
-          OR: [{ recipientId: userId }, { message: { senderId: userId } }],
-          status: 'FAILED',
-        },
-      }),
-      prisma.messageRecipient.findMany({
-        where: {
-          OR: [{ recipientId: userId }, { message: { senderId: userId } }],
-        },
-        orderBy: { queuedAt: 'desc' },
-        take: 5,
-        include: {
-          message: { select: { subject: true, priority: true } },
-          recipient: { select: { name: true } },
-        },
-      }),
-      // Count distinct devices (users with recent context)
-      prisma.deviceContext.groupBy({
-        by: ['userId'],
-        where: {
-          timestamp: { gte: new Date(Date.now() - 5 * 60 * 1000) },
-        },
-        _count: true,
-      }),
-    ]);
+    const baseWhere = {
+      OR: [{ recipientId: userId }, { message: { senderId: userId } }],
+    } as any;
+
+    const [totalSent, pending, failed, recentDecisions, deviceCount, attemptStats] =
+      await Promise.all([
+        prisma.messageRecipient.count({
+          where: { ...baseWhere, status: { in: ['SENT', 'DELIVERED', 'READ'] } },
+        }),
+        prisma.messageRecipient.count({
+          where: { ...baseWhere, status: { in: ['QUEUED', 'DEFERRED'] } },
+        }),
+        prisma.messageRecipient.count({
+          where: { ...baseWhere, status: 'FAILED' },
+        }),
+        prisma.messageRecipient.findMany({
+          where: baseWhere,
+          orderBy: { queuedAt: 'desc' },
+          take: 5,
+          include: {
+            message: { select: { subject: true, priority: true } },
+            recipient: { select: { name: true } },
+          },
+        }),
+        prisma.deviceContext.groupBy({
+          by: ['userId'],
+          where: { timestamp: { gte: new Date(Date.now() - 5 * 60 * 1000) } },
+          _count: true,
+        }),
+        // Honest attempt-based stats for the overview
+        prisma.deliveryAttempt.groupBy({
+          by: ['outcome'],
+          where: { messageRecipient: baseWhere },
+          _count: true,
+        }),
+      ]);
 
     const totalMessages = totalSent + pending + failed;
-    const successRate = totalMessages > 0 ? Math.round((totalSent / totalMessages) * 100) : 0;
+    type AttemptRow = { outcome: string; _count: number };
+    const totalAttempts = (attemptStats as AttemptRow[]).reduce((a, b) => a + (b._count as number), 0);
+    const successAttempts = (attemptStats as AttemptRow[]).find((r) => r.outcome === 'SUCCESS')?._count ?? 0;
+
+    // If no actual delivery attempts have been made, return null to show N/A
+    const successRate = totalAttempts > 0
+      ? Math.round((successAttempts / totalAttempts) * 100)
+      : null;
 
     res.json({
       totalSent,

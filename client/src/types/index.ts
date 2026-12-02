@@ -118,7 +118,7 @@ export interface OverviewData {
   totalSent: number;
   pending: number;
   failed: number;
-  successRate: number;
+  successRate: number | null;   // null = no delivery attempts yet, show N/A
   devicesOnline: number;
   recentDecisions: Array<{
     id: string;
@@ -136,10 +136,21 @@ export interface AnalyticsData {
   summary: {
     totalMessages: number;
     sentCount: number;
+    confirmedDelivered: number;
     failedCount: number;
     deferredCount: number;
     immediateCount: number;
-    successRate: number;
+    // Attempt-based rates (null = no attempts yet, show "N/A")
+    deliverySuccessRate: number | null;
+    failureRate: number | null;
+    acknowledgementRate: number | null;
+    ackRequired: number;
+    ackDone: number;
+    totalAttempts: number;
+    successAttempts: number;
+    failAttempts: number;
+    // Legacy alias kept for backward compat
+    successRate: number | null;
     avgLatencyMs: number | null;
   };
   byStatus: Array<{ name: string; value: number }>;

@@ -38,7 +38,11 @@ export const config = {
     secure: optional_env('SMTP_SECURE', 'false') === 'true',
     user: optional_env('SMTP_USER'),
     pass: optional_env('SMTP_PASS'),
-    from: optional_env('SMTP_FROM', 'CAMD Framework <noreply@example.com>'),
+    from:
+      optional_env('SMTP_FROM') ||
+      (optional_env('SMTP_USER')
+        ? `CAMD Framework <${optional_env('SMTP_USER')}>`
+        : 'CAMD Framework <noreply@example.com>'),
     configured: !!(optional_env('SMTP_HOST') && optional_env('SMTP_USER') && optional_env('SMTP_PASS')),
   },
 

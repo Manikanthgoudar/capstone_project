@@ -10,7 +10,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { AckStatusChip, ResponseChip, MessageStatusChip, PriorityChip } from '../components/ui/StatusChip';
-import { useSocket } from '../hooks/useSocket';
+import { useSocket, getSocket } from '../hooks/useSocket';
 import { apiGet, apiPost } from '../api/client';
 import {
   AssuranceInboxItem, AssurancePendingItem, AssuranceTimelineEntry, AckResponse,
@@ -83,7 +83,18 @@ export function Assurance() {
   const loadInbox = useCallback(() => {
     setLoadingInbox(true);
     apiGet<{ items: AssuranceInboxItem[] }>('/assurance/inbox')
-      .then((r) => setInbox(r.items))
+      .then((r) => {
+        setInbox(r.items);
+        // Confirm delivery of any message we can now see (system receipt)
+        const sock = getSocket();
+        if (sock) {
+          for (const it of r.items) {
+            if (!it.deliveredAt) {
+              sock.emit('message:delivered', { messageRecipientId: it.id });
+            }
+          }
+        }
+      })
       .catch(() => {})
       .finally(() => setLoadingInbox(false));
   }, []);

@@ -109,9 +109,9 @@ export function Overview() {
         <StatCard icon={CheckCircle2} label="Messages sent" value={data?.totalSent ?? 0} accent="teal" />
         <StatCard
           icon={Sparkles}
-          label="Success rate"
-          value={data?.successRate ?? 0}
-          suffix="%"
+          label="Delivery success rate (attempt-based)"
+          value={data?.successRate != null ? data.successRate : 'N/A'}
+          suffix={data?.successRate != null ? '%' : ''}
           accent="sage"
         />
         <StatCard icon={Clock} label="Pending / deferred" value={data?.pending ?? 0} accent="amber" />

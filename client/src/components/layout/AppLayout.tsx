@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { SignalPulse } from '../ui/SignalPulse';
+import { RealtimeMessages } from '../RealtimeMessages';
 
 const NAV_ITEMS = [
   { to: '/app/overview', label: 'Overview', icon: LayoutDashboard },
@@ -147,6 +148,9 @@ export function AppLayout() {
             <Outlet />
           </div>
         </main>
+
+        {/* Realtime message + acknowledgement notifications */}
+        <RealtimeMessages />
 
         {/* Mobile bottom nav */}
         <nav

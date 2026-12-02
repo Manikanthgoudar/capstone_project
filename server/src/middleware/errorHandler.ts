@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction, RequestHandler } from 'express';
 
 export class ApiError extends Error {
   status: number;
@@ -9,6 +9,15 @@ export class ApiError extends Error {
     this.status = status;
     this.details = details;
   }
+}
+
+/** Wrap an async route handler so thrown errors are forwarded to Express errorHandler. */
+export function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>
+): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
 }
 
 export function errorHandler(err: Error, _req: Request, res: Response, _next: NextFunction): void {

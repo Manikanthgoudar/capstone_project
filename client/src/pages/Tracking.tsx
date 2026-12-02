@@ -166,7 +166,15 @@ export function Tracking() {
                     <td className="px-4 py-3 text-sm text-slate-600">{item.recipient.name}</td>
                     <td className="px-4 py-3"><PriorityChip priority={item.message.priority as never} /></td>
                     <td className="px-4 py-3">{item.channel ? <ChannelChip channel={item.channel} /> : <span className="text-xs text-slate-400">—</span>}</td>
-                    <td className="px-4 py-3"><MessageStatusChip status={item.status} /></td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-1">
+                        <MessageStatusChip status={item.status} />
+                        {/* Email channel shows "unconfirmed" because SMTP has no delivery receipt */}
+                        {item.status === 'SENT' && item.channel === 'EMAIL' && (
+                          <span className="text-[10px] text-amber-600 font-medium">unconfirmed</span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       {item.message.requireAcknowledgement ? (
                         item.ackStatus ? (
@@ -236,6 +244,16 @@ export function Tracking() {
                 timestamps={{ queuedAt: selected.queuedAt, sentAt: selected.sentAt, deliveredAt: selected.deliveredAt, readAt: selected.readAt, failedAt: selected.failedAt }}
                 decisionReason={selected.decisionReason}
               />
+              {selected.status === 'SENT' && selected.channel === 'EMAIL' && (
+                <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-100 text-xs text-amber-700 flex gap-2">
+                  <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Sent — delivery unconfirmed.</strong> The Gmail SMTP server accepted the submission,
+                    but email delivery to the recipient's inbox cannot be confirmed (SMTP provides no delivery receipt).
+                    The message may still be in transit or in the spam folder.
+                  </span>
+                </div>
+              )}
             </div>
 
             {selected.message.requireAcknowledgement && (

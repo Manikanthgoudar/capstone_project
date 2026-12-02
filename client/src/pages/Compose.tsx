@@ -64,12 +64,16 @@ export function Compose() {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
   const [error, setError] = useState('');
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     apiGet<{ users: UserOption[] }>('/messages/users')
       .then((r) => setUsers(r.users))
       .catch(() => {})
       .finally(() => setLoadingUsers(false));
+    apiGet<{ channels: Record<string, { configured: boolean }> }>('/settings/channels')
+      .then((r) => setEmailConfigured(r.channels?.email?.configured ?? false))
+      .catch(() => setEmailConfigured(false));
   }, []);
 
   // Suggestions: registered users whose name/email matches input, not already tagged
@@ -181,6 +185,16 @@ export function Compose() {
       <div className="grid lg:grid-cols-5 gap-6">
         {/* Form */}
         <Card className="lg:col-span-3" padding="md">
+          {emailConfigured === false && (
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 text-xs mb-5" role="alert">
+              <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
+              <span>
+                <strong>Email delivery is unavailable.</strong> Gmail SMTP is not configured — messages will only reach recipients who are currently signed in to this website.
+                To send real emails, configure SMTP credentials in <a href="#/app/settings" className="underline font-medium">Settings</a>.
+              </span>
+            </div>
+          )}
+
           {error && (
             <div
               className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-100 text-red-600 text-sm mb-5"

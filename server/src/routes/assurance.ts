@@ -4,6 +4,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { requireAuth } from '../middleware/auth';
 import { ApiError } from '../middleware/errorHandler';
 import { getSocketServer } from '../socket';
+import { notifySenderOfAcknowledgement } from '../services/emailNotifications';
 import { z } from 'zod';
 
 export type AckResponse = 'RECEIVED' | 'UNDERSTOOD' | 'WILL_DO' | 'NEED_CLARIFICATION';
@@ -180,6 +181,9 @@ export function assuranceRoutes(prisma: PrismaClient): Router {
         acknowledgedAt: now.toISOString(),
       });
     }
+
+    // Email notification to the sender's real inbox (when SMTP is configured)
+    await notifySenderOfAcknowledgement(prisma, mr.id, response, note).catch(() => {});
 
     const required = mr.message.requiredAcknowledgement;
     res.json({

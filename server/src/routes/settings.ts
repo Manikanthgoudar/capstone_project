@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { ApiError } from '../middleware/errorHandler';
 import { profileSchema, thresholdSchema, retentionSchema } from '../validators/schemas';
 import { DEFAULT_THRESHOLDS } from '../services/contextClassifier';
+import { sendEmail, verifySMTPConnection, resetTransport } from '../services/emailService';
 import { config } from '../config';
 
 export function settingsRoutes(prisma: PrismaClient): { router: Router; emailTrackingRouter: Router } {
@@ -17,10 +18,47 @@ export function settingsRoutes(prisma: PrismaClient): { router: Router; emailTra
       channels: {
         inApp: { available: true, configured: true },
         push: { available: true, configured: config.vapid.configured },
-        email: { available: true, configured: config.smtp.configured },
+        email: {
+          available: true,
+          configured: config.smtp.configured,
+          host: config.smtp.configured ? config.smtp.host : null,
+          user: config.smtp.configured ? config.smtp.user : null,
+        },
         sms: { available: true, configured: config.twilio.configured },
       },
     });
+  });
+
+  // Verify SMTP and send a test email to the signed-in user
+  router.post('/test-email', async (req: Request, res: Response) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
+    if (!user) throw new ApiError(404, 'User not found');
+
+    // Step 1: verify credentials with SMTP EHLO/AUTH before sending
+    const verify = await verifySMTPConnection();
+    if (!verify.ok) {
+      throw new ApiError(400, verify.error ?? 'SMTP verification failed');
+    }
+
+    // Step 2: send the actual test email
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: '[CAMD] Test email — delivery is working',
+        text:
+          'This is a test email from the CAMD Framework.\n\n' +
+          'If you received this, Gmail SMTP is correctly configured and real email delivery is active.',
+        html: `<div style="font-family:Segoe UI,Arial,sans-serif;padding:20px;border:1px solid #e2e8f0;border-radius:12px;max-width:520px">
+          <h2 style="color:#14b8a6;margin-top:0">CAMD — email delivery is working ✔</h2>
+          <p>Gmail SMTP is configured correctly.</p>
+          <p>Every message you send will now be emailed to the recipient's real Gmail address, and delivery / acknowledgement notifications will arrive in your inbox.</p>
+          <p style="font-size:12px;color:#94a3b8">Sent at ${new Date().toISOString()}</p>
+        </div>`,
+      });
+      res.json({ sent: true, to: user.email, testedAt: new Date().toISOString() });
+    } catch (err) {
+      throw new ApiError(502, `Test email failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   });
 
   // Profile

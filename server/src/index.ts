@@ -6,6 +6,13 @@ import { startWorker } from './services/queueService';
 import { config } from './config';
 
 async function main() {
+  // Prevent unhandled promise rejections from crashing the process.
+  // Express async routes that throw should use asyncHandler or call next(err);
+  // this is a final safety net.
+  process.on('unhandledRejection', (reason) => {
+    console.error('[server] Unhandled rejection (non-fatal):', reason);
+  });
+
   const prisma = new PrismaClient();
 
   try {

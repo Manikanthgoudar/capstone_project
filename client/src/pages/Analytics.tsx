@@ -92,16 +92,30 @@ export function Analytics() {
           {/* Summary row */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <SummaryCard label="Total messages" value={data!.summary.totalMessages} />
-            <SummaryCard label="Success rate" value={data!.summary.successRate} suffix="%" />
             <SummaryCard
-              label="Avg delivery latency"
-              value={data!.summary.avgLatencyMs != null ? (data!.summary.avgLatencyMs / 1000).toFixed(1) : '—'}
-              suffix={data!.summary.avgLatencyMs != null ? 's' : ''}
+              label="Delivery success rate"
+              value={data!.summary.deliverySuccessRate != null ? data!.summary.deliverySuccessRate : 'N/A'}
+              suffix={data!.summary.deliverySuccessRate != null ? '%' : ''}
+              sub={
+                data!.summary.totalAttempts != null
+                  ? `${data!.summary.totalAttempts} attempt(s) — based on actual send attempts`
+                  : 'No delivery attempts yet'
+              }
             />
             <SummaryCard
-              label="Deferred messages"
-              value={data!.summary.deferredCount}
-              sub={`${data!.summary.immediateCount} immediate`}
+              label="Confirmed delivered"
+              value={data!.summary.confirmedDelivered ?? 0}
+              sub={`${data!.summary.sentCount} provider-accepted (sent)`}
+            />
+            <SummaryCard
+              label="Acknowledgement rate"
+              value={data!.summary.acknowledgementRate != null ? data!.summary.acknowledgementRate : 'N/A'}
+              suffix={data!.summary.acknowledgementRate != null ? '%' : ''}
+              sub={
+                data!.summary.ackRequired
+                  ? `${data!.summary.ackDone}/${data!.summary.ackRequired} acknowledged`
+                  : 'No messages required ack'
+              }
             />
           </div>
 
